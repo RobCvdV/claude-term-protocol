@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.clientFrame = exports.companionSession = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.assistantInfo = exports.companionSession = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.packBytes = packBytes;
+exports.unpackBytes = unpackBytes;
 exports.parseClientFrame = parseClientFrame;
 const zod_1 = require("zod");
 /**
@@ -153,6 +155,16 @@ exports.companionSession = zod_1.z.object({
     /** the tab's name as its tab bar shows it; absent from hosts older than 0.9 */
     title: zod_1.z.string().optional(),
 });
+/** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
+exports.assistantInfo = zod_1.z.object({
+    /** which assistant: "claudia" */
+    app: zod_1.z.string().min(1).max(32),
+    /** its own port for phones, on the host's address */
+    port: zod_1.z.number().int().min(1).max(65_535),
+    version: zod_1.z.string().max(32),
+    /** "dev" when it runs from source */
+    channel: zod_1.z.enum(["prod", "dev"]),
+});
 // ---------------------------------------------------------------- device → host
 exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** Enrol using a code the host is showing right now. */
@@ -227,8 +239,41 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
         title: zod_1.z.string().min(1).max(64),
         body: zod_1.z.string().min(1).max(160),
     }),
+    /** An assistant device says where phones reach it (0.13); closing its socket
+     *  withdraws it. Hosts older than 0.13 refuse it as malformed. */
+    zod_1.z.object({ type: zod_1.z.literal("assistant"), assistant: exports.assistantInfo }),
     zod_1.z.object({ type: zod_1.z.literal("ping") }),
 ]);
+// ---------------------------------------------------------------- Claudia
+/** Her app on the Mac, for the host to start and stop her. */
+exports.CLAUDIA_APP_ID = "nl.mendrix.claudeterm.claudia";
+/** Her phone link's port when the host doesn't say (hosts older than 0.13). */
+exports.CLAUDIA_DEFAULT_PORT = 7437;
+/** Her phone link's own protocol, checked when a phone signs in. */
+exports.CLAUDIA_LINK_PROTOCOL = 1;
+/** What a phone signs for her phone link; not AUTH_CONTEXT, so it can't be replayed there. */
+exports.CLAUDIA_AUTH_CONTEXT = "claudia/phone/auth/v1";
+/** The exact text a phone signs to sign in to her phone link. */
+const claudiaAuthPayload = (nonce, deviceId) => `${exports.CLAUDIA_AUTH_CONTEXT}\n${nonce}\n${deviceId}`;
+exports.claudiaAuthPayload = claudiaAuthPayload;
+/**
+ * The messages between the companion app and her page. Bumped when either could
+ * not understand the other; her `page` call says which one the page speaks.
+ */
+exports.CLAUDIA_BRIDGE_VERSION = 1;
+/** A binary frame: the call id, then the bytes. */
+function packBytes(id, bytes) {
+    const out = new Uint8Array(4 + bytes.byteLength);
+    new DataView(out.buffer).setUint32(0, id);
+    out.set(bytes, 4);
+    return out;
+}
+function unpackBytes(frame) {
+    if (frame.byteLength < 4)
+        return null;
+    const id = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0);
+    return { id, bytes: frame.subarray(4) };
+}
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
 function parseClientFrame(raw) {
     if (raw.length > 64_000)
