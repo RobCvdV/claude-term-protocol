@@ -215,6 +215,18 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
         itemId: zod_1.z.string().min(1).max(256).optional(),
         prompt: zod_1.z.string().min(1).max(32_000).optional(),
     }),
+    /** Push a notification to this host's other paired phones (0.12). The host
+     *  passes it on without reading it, under its own push rules; `topic` and `id`
+     *  come back in the push's data, so the app can route a tap and fetch the
+     *  rest from the sender. Keep `title` and `body` vague: a push travels
+     *  through Expo and Apple. */
+    zod_1.z.object({
+        type: zod_1.z.literal("notify"),
+        topic: zod_1.z.string().min(1).max(32),
+        id: zod_1.z.string().min(1).max(64),
+        title: zod_1.z.string().min(1).max(64),
+        body: zod_1.z.string().min(1).max(160),
+    }),
     zod_1.z.object({ type: zod_1.z.literal("ping") }),
 ]);
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */

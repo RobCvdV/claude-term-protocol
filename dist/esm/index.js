@@ -211,6 +211,18 @@ export const clientFrame = z.discriminatedUnion("type", [
         itemId: z.string().min(1).max(256).optional(),
         prompt: z.string().min(1).max(32_000).optional(),
     }),
+    /** Push a notification to this host's other paired phones (0.12). The host
+     *  passes it on without reading it, under its own push rules; `topic` and `id`
+     *  come back in the push's data, so the app can route a tap and fetch the
+     *  rest from the sender. Keep `title` and `body` vague: a push travels
+     *  through Expo and Apple. */
+    z.object({
+        type: z.literal("notify"),
+        topic: z.string().min(1).max(32),
+        id: z.string().min(1).max(64),
+        title: z.string().min(1).max(64),
+        body: z.string().min(1).max(160),
+    }),
     z.object({ type: z.literal("ping") }),
 ]);
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
