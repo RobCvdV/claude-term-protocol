@@ -55,6 +55,14 @@ describe("parseClientFrame", () => {
     expect(parseClientFrame(JSON.stringify({ type: "openSession", folder: "" }))).toBeNull();
   });
 
+  it("accepts a push for the host to pass on, with short, bounded text", () => {
+    const notify = { type: "notify", topic: "claudia", id: "n1", title: "Claudia", body: "ai-face may be stuck" };
+    expect(parseClientFrame(JSON.stringify(notify))).toEqual(notify);
+    expect(parseClientFrame(JSON.stringify({ ...notify, body: "" }))).toBeNull();
+    expect(parseClientFrame(JSON.stringify({ ...notify, body: "x".repeat(161) }))).toBeNull();
+    expect(parseClientFrame(JSON.stringify({ ...notify, topic: undefined }))).toBeNull();
+  });
+
   it("refuses a frame too large to be a real one", () => {
     const huge = JSON.stringify({
       type: "submit",

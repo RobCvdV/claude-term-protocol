@@ -245,6 +245,12 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     itemId: z.ZodOptional<z.ZodString>;
     prompt: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"notify">;
+    topic: z.ZodString;
+    id: z.ZodString;
+    title: z.ZodString;
+    body: z.ZodString;
+}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"ping">;
 }, z.core.$strip>], "type">;
 export type ClientFrame = z.infer<typeof clientFrame>;
