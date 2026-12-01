@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTH_CONTEXT,
+  CLAUDIA_AUTH_CONTEXT,
+  claudiaAuthPayload,
   clientFrame,
   companionSession,
   conversationTurn,
   CONVERSATION_WINDOW,
   MAX_TURN_CHARS,
+  packBytes,
   parseClientFrame,
   pendingPrompt,
   promptDecision,
   PROTOCOL_VERSION,
+  unpackBytes,
 } from "./index";
 
 const auth = {
@@ -61,6 +66,16 @@ describe("parseClientFrame", () => {
     expect(parseClientFrame(JSON.stringify({ ...notify, body: "" }))).toBeNull();
     expect(parseClientFrame(JSON.stringify({ ...notify, body: "x".repeat(161) }))).toBeNull();
     expect(parseClientFrame(JSON.stringify({ ...notify, topic: undefined }))).toBeNull();
+  });
+
+  it("accepts an assistant saying where phones reach it", () => {
+    const assistant = { type: "assistant", assistant: { app: "claudia", port: 7437, version: "0.2.0", channel: "dev" } };
+    expect(parseClientFrame(JSON.stringify(assistant))).toEqual(assistant);
+    const bad = (a: object) => parseClientFrame(JSON.stringify({ type: "assistant", assistant: { ...assistant.assistant, ...a } }));
+    expect(bad({ port: 0 })).toBeNull();
+    expect(bad({ port: 70_000 })).toBeNull();
+    expect(bad({ channel: "beta" })).toBeNull();
+    expect(bad({ app: "" })).toBeNull();
   });
 
   it("refuses a frame too large to be a real one", () => {
@@ -210,6 +225,22 @@ describe("conversationTurn", () => {
 
   it("still reads a turn from a host that sends neither", () => {
     expect(conversationTurn.safeParse({ role: "tool", time: null, text: "x" }).success).toBe(true);
+  });
+});
+
+describe("Claudia's phone link", () => {
+  it("packs bytes behind their call id, and unpacks them", () => {
+    const packed = packBytes(258, new Uint8Array([7, 8, 9]));
+    expect([...packed]).toEqual([0, 0, 1, 2, 7, 8, 9]);
+    const unpacked = unpackBytes(packed.subarray(0));
+    expect(unpacked?.id).toBe(258);
+    expect([...(unpacked?.bytes ?? [])]).toEqual([7, 8, 9]);
+    expect(unpackBytes(new Uint8Array([1, 2]))).toBeNull();
+  });
+
+  it("signs in with her own context, never claude-term's", () => {
+    expect(claudiaAuthPayload("n", "d")).toBe("claudia/phone/auth/v1\nn\nd");
+    expect(CLAUDIA_AUTH_CONTEXT).not.toBe(AUTH_CONTEXT);
   });
 });
 

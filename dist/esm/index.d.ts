@@ -183,6 +183,17 @@ export declare const companionSession: z.ZodObject<{
     title: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type CompanionSession = z.infer<typeof companionSession>;
+/** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
+export declare const assistantInfo: z.ZodObject<{
+    app: z.ZodString;
+    port: z.ZodNumber;
+    version: z.ZodString;
+    channel: z.ZodEnum<{
+        prod: "prod";
+        dev: "dev";
+    }>;
+}, z.core.$strip>;
+export type AssistantInfo = z.infer<typeof assistantInfo>;
 export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     type: z.ZodLiteral<"pair">;
     protocol: z.ZodNumber;
@@ -250,6 +261,17 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     id: z.ZodString;
     title: z.ZodString;
     body: z.ZodString;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"assistant">;
+    assistant: z.ZodObject<{
+        app: z.ZodString;
+        port: z.ZodNumber;
+        version: z.ZodString;
+        channel: z.ZodEnum<{
+            prod: "prod";
+            dev: "dev";
+        }>;
+    }, z.core.$strip>;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"ping">;
 }, z.core.$strip>], "type">;
@@ -355,6 +377,11 @@ export type ServerFrame =
     type: "sessionOpened";
     requestId?: string;
     folder: string | null;
+}
+/** The assistants on the host now: on sign-in and whenever that changes (0.13). */
+ | {
+    type: "assistants";
+    assistants: AssistantInfo[];
 } | {
     type: "pong";
 };
@@ -417,6 +444,73 @@ export interface ProjectInfo {
     /** a git worktree of another folder here */
     worktree: boolean;
 }
+/** Her app on the Mac, for the host to start and stop her. */
+export declare const CLAUDIA_APP_ID = "nl.mendrix.claudeterm.claudia";
+/** Her phone link's port when the host doesn't say (hosts older than 0.13). */
+export declare const CLAUDIA_DEFAULT_PORT = 7437;
+/** Her phone link's own protocol, checked when a phone signs in. */
+export declare const CLAUDIA_LINK_PROTOCOL = 1;
+/** What a phone signs for her phone link; not AUTH_CONTEXT, so it can't be replayed there. */
+export declare const CLAUDIA_AUTH_CONTEXT = "claudia/phone/auth/v1";
+/** The exact text a phone signs to sign in to her phone link. */
+export declare const claudiaAuthPayload: (nonce: string, deviceId: string) => string;
+/**
+ * The messages between the companion app and her page. Bumped when either could
+ * not understand the other; her `page` call says which one the page speaks.
+ */
+export declare const CLAUDIA_BRIDGE_VERSION = 1;
+/** What the `page` call answers: her page for the companion's WebView. */
+export interface ClaudiaPage {
+    /** the CLAUDIA_BRIDGE_VERSION the page speaks */
+    bridge: number;
+    /** her app's version */
+    version: string;
+    html: string;
+}
+/**
+ * Her phone link: one WebSocket, signed in with a key the host paired. Bytes go
+ * as a binary frame (a 4-byte call id, then the payload) just before the JSON
+ * frame that names that id; `bytes` on that frame says so.
+ */
+export type ClaudiaLinkServerFrame = {
+    type: "challenge";
+    nonce: string;
+    protocol: number;
+} | {
+    type: "ready";
+    name: string;
+} | {
+    type: "refused";
+    code: string;
+} | {
+    type: "result";
+    id: number;
+    result?: unknown;
+    error?: string;
+    bytes?: boolean;
+} | {
+    type: "event";
+    name: string;
+    [key: string]: unknown;
+};
+export type ClaudiaLinkClientFrame = {
+    type: "auth";
+    deviceId: string;
+    signature: string;
+    protocol: number;
+} | {
+    type: "call";
+    id: number;
+    method: string;
+    params?: unknown;
+    bytes?: boolean;
+};
+/** A binary frame: the call id, then the bytes. */
+export declare function packBytes(id: number, bytes: Uint8Array): Uint8Array;
+export declare function unpackBytes(frame: Uint8Array): {
+    id: number;
+    bytes: Uint8Array;
+} | null;
 export type CompanionErrorCode = "protocol" | "unauthenticated" | "bad-pairing-code" | "bad-signature" | "unknown-device" | "no-such-session" | "no-transcript" | "no-screen" | "no-such-prompt" | "undeliverable" | "malformed"
 /** `openSession` could not start one; `message` says why */
  | "not-started";

@@ -149,6 +149,16 @@ export const companionSession = z.object({
     /** the tab's name as its tab bar shows it; absent from hosts older than 0.9 */
     title: z.string().optional(),
 });
+/** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
+export const assistantInfo = z.object({
+    /** which assistant: "claudia" */
+    app: z.string().min(1).max(32),
+    /** its own port for phones, on the host's address */
+    port: z.number().int().min(1).max(65_535),
+    version: z.string().max(32),
+    /** "dev" when it runs from source */
+    channel: z.enum(["prod", "dev"]),
+});
 // ---------------------------------------------------------------- device → host
 export const clientFrame = z.discriminatedUnion("type", [
     /** Enrol using a code the host is showing right now. */
@@ -223,8 +233,40 @@ export const clientFrame = z.discriminatedUnion("type", [
         title: z.string().min(1).max(64),
         body: z.string().min(1).max(160),
     }),
+    /** An assistant device says where phones reach it (0.13); closing its socket
+     *  withdraws it. Hosts older than 0.13 refuse it as malformed. */
+    z.object({ type: z.literal("assistant"), assistant: assistantInfo }),
     z.object({ type: z.literal("ping") }),
 ]);
+// ---------------------------------------------------------------- Claudia
+/** Her app on the Mac, for the host to start and stop her. */
+export const CLAUDIA_APP_ID = "nl.mendrix.claudeterm.claudia";
+/** Her phone link's port when the host doesn't say (hosts older than 0.13). */
+export const CLAUDIA_DEFAULT_PORT = 7437;
+/** Her phone link's own protocol, checked when a phone signs in. */
+export const CLAUDIA_LINK_PROTOCOL = 1;
+/** What a phone signs for her phone link; not AUTH_CONTEXT, so it can't be replayed there. */
+export const CLAUDIA_AUTH_CONTEXT = "claudia/phone/auth/v1";
+/** The exact text a phone signs to sign in to her phone link. */
+export const claudiaAuthPayload = (nonce, deviceId) => `${CLAUDIA_AUTH_CONTEXT}\n${nonce}\n${deviceId}`;
+/**
+ * The messages between the companion app and her page. Bumped when either could
+ * not understand the other; her `page` call says which one the page speaks.
+ */
+export const CLAUDIA_BRIDGE_VERSION = 1;
+/** A binary frame: the call id, then the bytes. */
+export function packBytes(id, bytes) {
+    const out = new Uint8Array(4 + bytes.byteLength);
+    new DataView(out.buffer).setUint32(0, id);
+    out.set(bytes, 4);
+    return out;
+}
+export function unpackBytes(frame) {
+    if (frame.byteLength < 4)
+        return null;
+    const id = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0);
+    return { id, bytes: frame.subarray(4) };
+}
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
 export function parseClientFrame(raw) {
     if (raw.length > 64_000)
