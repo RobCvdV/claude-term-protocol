@@ -337,6 +337,10 @@ export type ServerFrame =
   | { type: "sessionOpened"; requestId?: string; folder: string | null }
   /** The assistants on the host now: on sign-in and whenever that changes (0.13). */
   | { type: "assistants"; assistants: AssistantInfo[] }
+  /** Where the user is on the host (0.14), sent to assistant devices on change:
+   *  the tab in front of the focused claude-term window (null when none has focus),
+   *  and whether they are typing in it. Never what they type. */
+  | { type: "presence"; tabId: string | null; typing: boolean }
   | { type: "pong" };
 
 export type AskKind = "status" | "waiting" | "board";
