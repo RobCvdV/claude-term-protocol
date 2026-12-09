@@ -419,6 +419,8 @@ export interface BoardItem {
         status: string;
         summary: string;
         assignee: string | null;
+        /** epoch ms it entered its current status; null when unknown (0.15) */
+        statusSince?: number | null;
     } | null;
     prs: {
         number: number;
@@ -434,11 +436,15 @@ export interface BoardItem {
             state: string;
             name: string;
         } | null;
+        /** epoch ms of its last change (push, review, comment); null when unknown (0.15) */
+        updated?: number | null;
     }[];
     /** why it needs the user, most pressing first; empty when it doesn't */
     reasons: string[];
     /** the tab working on it, when one is open */
     tabId: string | null;
+    /** epoch ms that tab's session last stopped working; null while it works or when unknown (0.15) */
+    idleSince?: number | null;
     /** epoch ms of the newest change */
     updated: number;
     /** `openSession` with this item's id can start it */
