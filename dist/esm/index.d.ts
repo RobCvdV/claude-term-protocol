@@ -149,6 +149,12 @@ export declare const runningWork: z.ZodObject<{
     since: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strip>;
 export type RunningWork = z.infer<typeof runningWork>;
+/** A ticket a session works on: its key and the tracker's title for it. */
+export declare const sessionTicket: z.ZodObject<{
+    key: z.ZodString;
+    title: z.ZodNullable<z.ZodString>;
+}, z.core.$strip>;
+export type SessionTicket = z.infer<typeof sessionTicket>;
 /** One of the host's tabs, as a phone needs to see it. */
 export declare const companionSession: z.ZodObject<{
     tabId: z.ZodString;
@@ -181,6 +187,13 @@ export declare const companionSession: z.ZodObject<{
         since: z.ZodNullable<z.ZodNumber>;
     }, z.core.$strip>>>;
     title: z.ZodOptional<z.ZodString>;
+    ticket: z.ZodOptional<z.ZodNullable<z.ZodObject<{
+        key: z.ZodString;
+        title: z.ZodNullable<z.ZodString>;
+    }, z.core.$strip>>>;
+    folders: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    aliases: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    readOnly: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>;
 export type CompanionSession = z.infer<typeof companionSession>;
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
@@ -254,7 +267,16 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     requestId: z.ZodOptional<z.ZodString>;
     folder: z.ZodOptional<z.ZodString>;
     itemId: z.ZodOptional<z.ZodString>;
+    sessionId: z.ZodOptional<z.ZodString>;
     prompt: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"rename">;
+    tabId: z.ZodString;
+    name: z.ZodString;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"findSessions">;
+    requestId: z.ZodOptional<z.ZodString>;
+    query: z.ZodString;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"notify">;
     topic: z.ZodString;
@@ -378,6 +400,12 @@ export type ServerFrame =
     requestId?: string;
     folder: string | null;
 }
+/** Answers `findSessions`, best match first (0.16). */
+ | {
+    type: "foundSessions";
+    requestId?: string;
+    sessions: SessionMatch[];
+}
 /** The assistants on the host now: on sign-in and whenever that changes (0.13). */
  | {
     type: "assistants";
@@ -449,6 +477,22 @@ export interface BoardItem {
     updated: number;
     /** `openSession` with this item's id can start it */
     startable: boolean;
+}
+/** A session `findSessions` found, open or ended. */
+export interface SessionMatch {
+    sessionId: string;
+    name: string;
+    /** names it had before, newest first */
+    aliases: string[];
+    ticket: SessionTicket | null;
+    branch: string | null;
+    /** every folder it worked in, its own first */
+    folders: string[];
+    /** epoch ms of its last activity */
+    lastActive: number;
+    /** the tab it is open in; null when it has ended (`openSession` with its
+     *  `sessionId` resumes it) */
+    tabId: string | null;
 }
 /** A local project folder sessions can start in. */
 export interface ProjectInfo {

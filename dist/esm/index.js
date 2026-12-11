@@ -128,6 +128,11 @@ export const runningWork = z.object({
     /** epoch ms it started, when known */
     since: z.number().nullable(),
 });
+/** A ticket a session works on: its key and the tracker's title for it. */
+export const sessionTicket = z.object({
+    key: z.string(),
+    title: z.string().nullable(),
+});
 /** One of the host's tabs, as a phone needs to see it. */
 export const companionSession = z.object({
     tabId: z.string(),
@@ -146,8 +151,17 @@ export const companionSession = z.object({
     doing: sessionDoing.nullable().optional(),
     /** a shell command or background tasks still running; absent from hosts older than 0.8 */
     running: z.array(runningWork).optional(),
-    /** the tab's name as its tab bar shows it; absent from hosts older than 0.9 */
+    /** the session's name, as every app shows it (0.16; before that the tab's
+     *  title); absent from hosts older than 0.9 */
     title: z.string().optional(),
+    /** the ticket it works on; absent from hosts older than 0.16 */
+    ticket: sessionTicket.nullable().optional(),
+    /** every folder it works in, its own first; absent from hosts older than 0.16 */
+    folders: z.array(z.string()).optional(),
+    /** names it had before, newest first; absent from hosts older than 0.16 */
+    aliases: z.array(z.string()).optional(),
+    /** started read-only, so it may share a folder with a writing session (0.16) */
+    readOnly: z.boolean().optional(),
 });
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
 export const assistantInfo = z.object({
@@ -213,13 +227,29 @@ export const clientFrame = z.discriminatedUnion("type", [
     /** The local project folders a session can start in (0.11). */
     z.object({ type: z.literal("projects") }),
     /** Start a new session (0.11): in a project folder with a first prompt, or for a
-     *  Work board item the way its ▶ session does. `requestId` comes back on the reply. */
+     *  Work board item the way its ▶ session does, or (0.16) resume an ended session
+     *  by id. Give exactly one of them. `requestId` comes back on the reply. */
     z.object({
         type: z.literal("openSession"),
         requestId: z.string().max(64).optional(),
         folder: z.string().min(1).max(1024).optional(),
         itemId: z.string().min(1).max(256).optional(),
+        sessionId: z.string().min(1).max(64).optional(),
         prompt: z.string().min(1).max(32_000).optional(),
+    }),
+    /** Rename a session (0.16): every app shows the new name. Hosts older than
+     *  0.16 refuse it as malformed. */
+    z.object({
+        type: z.literal("rename"),
+        tabId: z.string(),
+        name: z.string().trim().min(1).max(200),
+    }),
+    /** Sessions, open or ended, whose name, earlier names, ticket key or title, or
+     *  folder match `query` (0.16); an empty query lists the most recent. */
+    z.object({
+        type: z.literal("findSessions"),
+        requestId: z.string().max(64).optional(),
+        query: z.string().max(200),
     }),
     /** Push a notification to this host's other paired phones (0.12). The host
      *  passes it on without reading it, under its own push rules; `topic` and `id`

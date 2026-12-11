@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.assistantInfo = exports.companionSession = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.assistantInfo = exports.companionSession = exports.sessionTicket = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
 exports.packBytes = packBytes;
 exports.unpackBytes = unpackBytes;
 exports.parseClientFrame = parseClientFrame;
@@ -134,6 +134,11 @@ exports.runningWork = zod_1.z.object({
     /** epoch ms it started, when known */
     since: zod_1.z.number().nullable(),
 });
+/** A ticket a session works on: its key and the tracker's title for it. */
+exports.sessionTicket = zod_1.z.object({
+    key: zod_1.z.string(),
+    title: zod_1.z.string().nullable(),
+});
 /** One of the host's tabs, as a phone needs to see it. */
 exports.companionSession = zod_1.z.object({
     tabId: zod_1.z.string(),
@@ -152,8 +157,17 @@ exports.companionSession = zod_1.z.object({
     doing: exports.sessionDoing.nullable().optional(),
     /** a shell command or background tasks still running; absent from hosts older than 0.8 */
     running: zod_1.z.array(exports.runningWork).optional(),
-    /** the tab's name as its tab bar shows it; absent from hosts older than 0.9 */
+    /** the session's name, as every app shows it (0.16; before that the tab's
+     *  title); absent from hosts older than 0.9 */
     title: zod_1.z.string().optional(),
+    /** the ticket it works on; absent from hosts older than 0.16 */
+    ticket: exports.sessionTicket.nullable().optional(),
+    /** every folder it works in, its own first; absent from hosts older than 0.16 */
+    folders: zod_1.z.array(zod_1.z.string()).optional(),
+    /** names it had before, newest first; absent from hosts older than 0.16 */
+    aliases: zod_1.z.array(zod_1.z.string()).optional(),
+    /** started read-only, so it may share a folder with a writing session (0.16) */
+    readOnly: zod_1.z.boolean().optional(),
 });
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
 exports.assistantInfo = zod_1.z.object({
@@ -219,13 +233,29 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** The local project folders a session can start in (0.11). */
     zod_1.z.object({ type: zod_1.z.literal("projects") }),
     /** Start a new session (0.11): in a project folder with a first prompt, or for a
-     *  Work board item the way its ▶ session does. `requestId` comes back on the reply. */
+     *  Work board item the way its ▶ session does, or (0.16) resume an ended session
+     *  by id. Give exactly one of them. `requestId` comes back on the reply. */
     zod_1.z.object({
         type: zod_1.z.literal("openSession"),
         requestId: zod_1.z.string().max(64).optional(),
         folder: zod_1.z.string().min(1).max(1024).optional(),
         itemId: zod_1.z.string().min(1).max(256).optional(),
+        sessionId: zod_1.z.string().min(1).max(64).optional(),
         prompt: zod_1.z.string().min(1).max(32_000).optional(),
+    }),
+    /** Rename a session (0.16): every app shows the new name. Hosts older than
+     *  0.16 refuse it as malformed. */
+    zod_1.z.object({
+        type: zod_1.z.literal("rename"),
+        tabId: zod_1.z.string(),
+        name: zod_1.z.string().trim().min(1).max(200),
+    }),
+    /** Sessions, open or ended, whose name, earlier names, ticket key or title, or
+     *  folder match `query` (0.16); an empty query lists the most recent. */
+    zod_1.z.object({
+        type: zod_1.z.literal("findSessions"),
+        requestId: zod_1.z.string().max(64).optional(),
+        query: zod_1.z.string().max(200),
     }),
     /** Push a notification to this host's other paired phones (0.12). The host
      *  passes it on without reading it, under its own push rules; `topic` and `id`

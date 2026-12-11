@@ -48,6 +48,32 @@ describe("parseClientFrame", () => {
     expect(parseClientFrame(JSON.stringify({ type: "focus" }))).toBeNull();
   });
 
+  it("accepts a rename, trimmed, and refuses an empty or overlong name", () => {
+    expect(parseClientFrame(JSON.stringify({ type: "rename", tabId: "t1", name: " Planning race " }))).toEqual({
+      type: "rename",
+      tabId: "t1",
+      name: "Planning race",
+    });
+    for (const name of ["", "   ", "x".repeat(201)]) {
+      expect(parseClientFrame(JSON.stringify({ type: "rename", tabId: "t1", name }))).toBeNull();
+    }
+  });
+
+  it("accepts a session search, an empty query included", () => {
+    for (const frame of [
+      { type: "findSessions", requestId: "r1", query: "MTX-11635" },
+      { type: "findSessions", query: "" },
+    ]) {
+      expect(parseClientFrame(JSON.stringify(frame))).toEqual(frame);
+    }
+    expect(parseClientFrame(JSON.stringify({ type: "findSessions" }))).toBeNull();
+  });
+
+  it("accepts openSession resuming an ended session", () => {
+    const frame = { type: "openSession", sessionId: "22b211ec" };
+    expect(parseClientFrame(JSON.stringify(frame))).toEqual(frame);
+  });
+
   it("accepts the assistant requests: board, projects, openSession", () => {
     for (const frame of [
       { type: "board" },
@@ -208,6 +234,19 @@ describe("companionSession", () => {
       { kind: "monitor", label: "watch the agent job", since: null },
     ];
     expect(companionSession.parse({ ...base, running })).toEqual({ ...base, running });
+  });
+
+  it("carries the session's name, ticket, folders and earlier names", () => {
+    const named = {
+      ...base,
+      title: "Planning race",
+      ticket: { key: "MTX-11635", title: "Planning task information race" },
+      folders: ["/x/app", "/x/lib"],
+      aliases: ["Planning race backport"],
+      readOnly: false,
+    };
+    expect(companionSession.parse(named)).toEqual(named);
+    expect(companionSession.parse({ ...base, ticket: null })).toEqual({ ...base, ticket: null });
   });
 
   it("still reads a session from a host that sends no activity", () => {
