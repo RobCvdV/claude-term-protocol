@@ -1,6 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.assistantInfo = exports.companionSession = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.AWAKE_WEEK = exports.AWAKE_DAYS = exports.NO_AWAKE_SCHEDULE = exports.awakeSchedule = exports.awakeWindow = exports.assistantInfo = exports.companionSession = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.awakeWindowEnd = awakeWindowEnd;
+exports.hm = hm;
+exports.parseHm = parseHm;
+exports.awakeLabel = awakeLabel;
+exports.awakeChoices = awakeChoices;
 exports.packBytes = packBytes;
 exports.unpackBytes = unpackBytes;
 exports.parseClientFrame = parseClientFrame;
@@ -165,6 +170,88 @@ exports.assistantInfo = zod_1.z.object({
     /** "dev" when it runs from source */
     channel: zod_1.z.enum(["prod", "dev"]),
 });
+// ---------------------------------------------------------------- keep awake
+/**
+ * One day's keep-awake time, in minutes after midnight. A window whose `to` is
+ * not after its `from` runs past midnight into the next day (22:00–02:00).
+ */
+exports.awakeWindow = zod_1.z.object({
+    from: zod_1.z.number().int().min(0).max(1439),
+    to: zod_1.z.number().int().min(0).max(1440),
+});
+/** A window per weekday, Sunday first as `Date.getDay()` counts; null keeps no time that day. */
+exports.awakeSchedule = zod_1.z.array(exports.awakeWindow.nullable()).length(7);
+exports.NO_AWAKE_SCHEDULE = [null, null, null, null, null, null, null];
+/** Day names by `Date.getDay()`. */
+exports.AWAKE_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The order a week is shown in: Monday first. */
+exports.AWAKE_WEEK = [1, 2, 3, 4, 5, 6, 0];
+const at = (day, minutes) => {
+    const d = new Date(day);
+    d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+    return d.getTime();
+};
+/** When the scheduled window `now` falls in ends (epoch ms), or null outside every window. */
+function awakeWindowEnd(schedule, now = new Date()) {
+    const m = now.getHours() * 60 + now.getMinutes();
+    const ends = [];
+    const today = schedule[now.getDay()];
+    if (today) {
+        if (today.to > today.from) {
+            if (m >= today.from && m < today.to)
+                ends.push(at(now, today.to));
+        }
+        else if (m >= today.from) {
+            const tomorrow = new Date(now);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            ends.push(at(tomorrow, today.to));
+        }
+    }
+    // last night's window can still be running
+    const yesterday = schedule[(now.getDay() + 6) % 7];
+    if (yesterday && yesterday.to <= yesterday.from && m < yesterday.to)
+        ends.push(at(now, yesterday.to));
+    return ends.length ? Math.max(...ends) : null;
+}
+/** Minutes after midnight as "07:30"; 1440 is "24:00". */
+function hm(minutes) {
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+/** "7", "7:30", "07.30", "0730" or "24:00" as minutes after midnight; null for anything else. */
+function parseHm(text) {
+    const s = text.trim();
+    const match = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(s);
+    if (!match)
+        return null;
+    const h = Number(match[1]);
+    const m = Number(match[2] ?? 0);
+    if (m > 59 || h > 24 || (h === 24 && m > 0))
+        return null;
+    return h * 60 + m;
+}
+/** An epoch ms as the clock shows it: "19:00", or "tomorrow 02:00" / "Fri 02:00" when not today. */
+function awakeLabel(until, now = new Date()) {
+    const d = new Date(until);
+    const time = hm(d.getHours() * 60 + d.getMinutes());
+    if (d.toDateString() === now.toDateString())
+        return time;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return d.toDateString() === tomorrow.toDateString() ? `tomorrow ${time}` : `${exports.AWAKE_DAYS[d.getDay()]} ${time}`;
+}
+/** One tap's worth of choices: an hour, two, four, and the next three even hours a little ahead. */
+function awakeChoices(now = new Date()) {
+    const t = now.getTime();
+    const spans = [1, 2, 4].map((h) => ({ label: `${h}h`, until: t + h * 3_600_000 }));
+    const first = new Date(t + 90 * 60_000);
+    first.setMinutes(0, 0, 0);
+    first.setHours(first.getHours() + (first.getHours() % 2));
+    const clocks = [0, 2, 4].map((h) => {
+        const until = first.getTime() + h * 3_600_000;
+        return { label: awakeLabel(until, now), until };
+    });
+    return [...spans, ...clocks];
+}
 // ---------------------------------------------------------------- device → host
 exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** Enrol using a code the host is showing right now. */
@@ -242,6 +329,12 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** An assistant device says where phones reach it (0.13); closing its socket
      *  withdraws it. Hosts older than 0.13 refuse it as malformed. */
     zod_1.z.object({ type: zod_1.z.literal("assistant"), assistant: exports.assistantInfo }),
+    /** Keep the Mac awake until then (epoch ms), or let it sleep now with null
+     *  (0.16). Hosts older than 0.16 refuse it as malformed: offer it only after
+     *  an `awake` frame came. */
+    zod_1.z.object({ type: zod_1.z.literal("setAwake"), until: zod_1.z.number().int().nullable() }),
+    /** Replace the daily keep-awake times (0.16). */
+    zod_1.z.object({ type: zod_1.z.literal("setAwakeSchedule"), schedule: exports.awakeSchedule }),
     zod_1.z.object({ type: zod_1.z.literal("ping") }),
 ]);
 // ---------------------------------------------------------------- Claudia
