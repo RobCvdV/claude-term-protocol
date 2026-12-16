@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTH_CONTEXT,
+  awakeChoices,
+  awakeLabel,
+  awakeWindowEnd,
+  hm,
+  NO_AWAKE_SCHEDULE,
+  parseHm,
+  type AwakeSchedule,
+  type AwakeWindow,
   CLAUDIA_AUTH_CONTEXT,
   claudiaAuthPayload,
   clientFrame,
@@ -288,5 +296,73 @@ describe("constants", () => {
     expect(PROTOCOL_VERSION).toBe(1);
     expect(MAX_TURN_CHARS).toBe(4_000);
     expect(CONVERSATION_WINDOW).toBe(40);
+  });
+});
+
+describe("keep awake", () => {
+  const week = (w: AwakeWindow | null, day: number): AwakeSchedule =>
+    NO_AWAKE_SCHEDULE.map((x, i) => (i === day ? w : x)) as AwakeSchedule;
+  // Monday 14 December 2026
+  const mon = (h: number, m = 0): Date => new Date(2026, 11, 14, h, m);
+
+  it("ends a window at its own end, only while inside it", () => {
+    const s = week({ from: 9 * 60, to: 18 * 60 }, 1);
+    expect(awakeWindowEnd(s, mon(8, 59))).toBeNull();
+    expect(awakeWindowEnd(s, mon(9))).toBe(mon(18).getTime());
+    expect(awakeWindowEnd(s, mon(17, 59))).toBe(mon(18).getTime());
+    expect(awakeWindowEnd(s, mon(18))).toBeNull();
+    expect(awakeWindowEnd(s, new Date(2026, 11, 15, 10))).toBeNull();
+  });
+
+  it("runs a window past midnight into the next day", () => {
+    const s = week({ from: 22 * 60, to: 2 * 60 }, 1);
+    const tueTwo = new Date(2026, 11, 15, 2).getTime();
+    expect(awakeWindowEnd(s, mon(23))).toBe(tueTwo);
+    expect(awakeWindowEnd(s, new Date(2026, 11, 15, 1))).toBe(tueTwo);
+    expect(awakeWindowEnd(s, new Date(2026, 11, 15, 2))).toBeNull();
+  });
+
+  it("reads and writes clock times", () => {
+    expect(parseHm("7")).toBe(420);
+    expect(parseHm("7:30")).toBe(450);
+    expect(parseHm("07.30")).toBe(450);
+    expect(parseHm("0730")).toBe(450);
+    expect(parseHm("24:00")).toBe(1440);
+    expect(parseHm("24:01")).toBeNull();
+    expect(parseHm("7:60")).toBeNull();
+    expect(parseHm("later")).toBeNull();
+    expect(hm(450)).toBe("07:30");
+    expect(hm(1440)).toBe("24:00");
+  });
+
+  it("names an end time by its day when it is not today", () => {
+    expect(awakeLabel(mon(19).getTime(), mon(10))).toBe("19:00");
+    expect(awakeLabel(new Date(2026, 11, 15, 2).getTime(), mon(23))).toBe("tomorrow 02:00");
+    expect(awakeLabel(new Date(2026, 11, 18, 2).getTime(), mon(23))).toBe("Fri 02:00");
+  });
+
+  it("offers spans and the next even hours", () => {
+    const labels = awakeChoices(mon(14, 20)).map((c) => c.label);
+    expect(labels).toEqual(["1h", "2h", "4h", "16:00", "18:00", "20:00"]);
+  });
+
+  it("accepts the keep-awake frames", () => {
+    expect(parseClientFrame(JSON.stringify({ type: "setAwake", until: null }))).toEqual({
+      type: "setAwake",
+      until: null,
+    });
+    const schedule = week({ from: 540, to: 1080 }, 1);
+    expect(parseClientFrame(JSON.stringify({ type: "setAwakeSchedule", schedule }))).toEqual({
+      type: "setAwakeSchedule",
+      schedule,
+    });
+    expect(
+      parseClientFrame(JSON.stringify({ type: "setAwakeSchedule", schedule: schedule.slice(1) })),
+    ).toBeNull();
+    expect(
+      parseClientFrame(
+        JSON.stringify({ type: "setAwakeSchedule", schedule: week({ from: 1500, to: 10 }, 0) }),
+      ),
+    ).toBeNull();
   });
 });

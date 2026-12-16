@@ -207,6 +207,46 @@ export declare const assistantInfo: z.ZodObject<{
     }>;
 }, z.core.$strip>;
 export type AssistantInfo = z.infer<typeof assistantInfo>;
+/**
+ * One day's keep-awake time, in minutes after midnight. A window whose `to` is
+ * not after its `from` runs past midnight into the next day (22:00–02:00).
+ */
+export declare const awakeWindow: z.ZodObject<{
+    from: z.ZodNumber;
+    to: z.ZodNumber;
+}, z.core.$strip>;
+export type AwakeWindow = z.infer<typeof awakeWindow>;
+/** A window per weekday, Sunday first as `Date.getDay()` counts; null keeps no time that day. */
+export declare const awakeSchedule: z.ZodArray<z.ZodNullable<z.ZodObject<{
+    from: z.ZodNumber;
+    to: z.ZodNumber;
+}, z.core.$strip>>>;
+export type AwakeSchedule = z.infer<typeof awakeSchedule>;
+export declare const NO_AWAKE_SCHEDULE: AwakeSchedule;
+/** Day names by `Date.getDay()`. */
+export declare const AWAKE_DAYS: readonly ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** The order a week is shown in: Monday first. */
+export declare const AWAKE_WEEK: readonly [1, 2, 3, 4, 5, 6, 0];
+export interface AwakeState {
+    /** epoch ms the Mac is kept awake until; null when it may sleep */
+    until: number | null;
+    /** `until` is the end of today's scheduled time, not one set by hand */
+    scheduled: boolean;
+    schedule: AwakeSchedule;
+}
+/** When the scheduled window `now` falls in ends (epoch ms), or null outside every window. */
+export declare function awakeWindowEnd(schedule: AwakeSchedule, now?: Date): number | null;
+/** Minutes after midnight as "07:30"; 1440 is "24:00". */
+export declare function hm(minutes: number): string;
+/** "7", "7:30", "07.30", "0730" or "24:00" as minutes after midnight; null for anything else. */
+export declare function parseHm(text: string): number | null;
+/** An epoch ms as the clock shows it: "19:00", or "tomorrow 02:00" / "Fri 02:00" when not today. */
+export declare function awakeLabel(until: number, now?: Date): string;
+/** One tap's worth of choices: an hour, two, four, and the next three even hours a little ahead. */
+export declare function awakeChoices(now?: Date): {
+    label: string;
+    until: number;
+}[];
 export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     type: z.ZodLiteral<"pair">;
     protocol: z.ZodNumber;
@@ -294,6 +334,15 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
             dev: "dev";
         }>;
     }, z.core.$strip>;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"setAwake">;
+    until: z.ZodNullable<z.ZodNumber>;
+}, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"setAwakeSchedule">;
+    schedule: z.ZodArray<z.ZodNullable<z.ZodObject<{
+        from: z.ZodNumber;
+        to: z.ZodNumber;
+    }, z.core.$strip>>>;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"ping">;
 }, z.core.$strip>], "type">;
@@ -400,7 +449,7 @@ export type ServerFrame =
     requestId?: string;
     folder: string | null;
 }
-/** Answers `findSessions`, best match first (0.16). */
+/** Answers `findSessions`, best match first (0.17). */
  | {
     type: "foundSessions";
     requestId?: string;
@@ -418,6 +467,12 @@ export type ServerFrame =
     type: "presence";
     tabId: string | null;
     typing: boolean;
+}
+/** Until when the Mac is kept awake, and the daily times that set it (0.16):
+ *  on sign-in and whenever either changes. */
+ | {
+    type: "awake";
+    awake: AwakeState;
 } | {
     type: "pong";
 };

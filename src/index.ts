@@ -179,16 +179,16 @@ export const companionSession = z.object({
   doing: sessionDoing.nullable().optional(),
   /** a shell command or background tasks still running; absent from hosts older than 0.8 */
   running: z.array(runningWork).optional(),
-  /** the session's name, as every app shows it (0.16; before that the tab's
+  /** the session's name, as every app shows it (0.17; before that the tab's
    *  title); absent from hosts older than 0.9 */
   title: z.string().optional(),
-  /** the ticket it works on; absent from hosts older than 0.16 */
+  /** the ticket it works on; absent from hosts older than 0.17 */
   ticket: sessionTicket.nullable().optional(),
-  /** every folder it works in, its own first; absent from hosts older than 0.16 */
+  /** every folder it works in, its own first; absent from hosts older than 0.17 */
   folders: z.array(z.string()).optional(),
-  /** names it had before, newest first; absent from hosts older than 0.16 */
+  /** names it had before, newest first; absent from hosts older than 0.17 */
   aliases: z.array(z.string()).optional(),
-  /** started read-only, so it may share a folder with a writing session (0.16) */
+  /** started read-only, so it may share a folder with a writing session (0.17) */
   readOnly: z.boolean().optional(),
 });
 export type CompanionSession = z.infer<typeof companionSession>;
@@ -204,6 +204,103 @@ export const assistantInfo = z.object({
   channel: z.enum(["prod", "dev"]),
 });
 export type AssistantInfo = z.infer<typeof assistantInfo>;
+
+// ---------------------------------------------------------------- keep awake
+
+/**
+ * One day's keep-awake time, in minutes after midnight. A window whose `to` is
+ * not after its `from` runs past midnight into the next day (22:00–02:00).
+ */
+export const awakeWindow = z.object({
+  from: z.number().int().min(0).max(1439),
+  to: z.number().int().min(0).max(1440),
+});
+export type AwakeWindow = z.infer<typeof awakeWindow>;
+
+/** A window per weekday, Sunday first as `Date.getDay()` counts; null keeps no time that day. */
+export const awakeSchedule = z.array(awakeWindow.nullable()).length(7);
+export type AwakeSchedule = z.infer<typeof awakeSchedule>;
+
+export const NO_AWAKE_SCHEDULE: AwakeSchedule = [null, null, null, null, null, null, null];
+
+/** Day names by `Date.getDay()`. */
+export const AWAKE_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+/** The order a week is shown in: Monday first. */
+export const AWAKE_WEEK = [1, 2, 3, 4, 5, 6, 0] as const;
+
+export interface AwakeState {
+  /** epoch ms the Mac is kept awake until; null when it may sleep */
+  until: number | null;
+  /** `until` is the end of today's scheduled time, not one set by hand */
+  scheduled: boolean;
+  schedule: AwakeSchedule;
+}
+
+const at = (day: Date, minutes: number): number => {
+  const d = new Date(day);
+  d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+  return d.getTime();
+};
+
+/** When the scheduled window `now` falls in ends (epoch ms), or null outside every window. */
+export function awakeWindowEnd(schedule: AwakeSchedule, now: Date = new Date()): number | null {
+  const m = now.getHours() * 60 + now.getMinutes();
+  const ends: number[] = [];
+  const today = schedule[now.getDay()];
+  if (today) {
+    if (today.to > today.from) {
+      if (m >= today.from && m < today.to) ends.push(at(now, today.to));
+    } else if (m >= today.from) {
+      const tomorrow = new Date(now);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      ends.push(at(tomorrow, today.to));
+    }
+  }
+  // last night's window can still be running
+  const yesterday = schedule[(now.getDay() + 6) % 7];
+  if (yesterday && yesterday.to <= yesterday.from && m < yesterday.to) ends.push(at(now, yesterday.to));
+  return ends.length ? Math.max(...ends) : null;
+}
+
+/** Minutes after midnight as "07:30"; 1440 is "24:00". */
+export function hm(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** "7", "7:30", "07.30", "0730" or "24:00" as minutes after midnight; null for anything else. */
+export function parseHm(text: string): number | null {
+  const s = text.trim();
+  const match = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(s);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2] ?? 0);
+  if (m > 59 || h > 24 || (h === 24 && m > 0)) return null;
+  return h * 60 + m;
+}
+
+/** An epoch ms as the clock shows it: "19:00", or "tomorrow 02:00" / "Fri 02:00" when not today. */
+export function awakeLabel(until: number, now: Date = new Date()): string {
+  const d = new Date(until);
+  const time = hm(d.getHours() * 60 + d.getMinutes());
+  if (d.toDateString() === now.toDateString()) return time;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return d.toDateString() === tomorrow.toDateString() ? `tomorrow ${time}` : `${AWAKE_DAYS[d.getDay()]} ${time}`;
+}
+
+/** One tap's worth of choices: an hour, two, four, and the next three even hours a little ahead. */
+export function awakeChoices(now: Date = new Date()): { label: string; until: number }[] {
+  const t = now.getTime();
+  const spans = [1, 2, 4].map((h) => ({ label: `${h}h`, until: t + h * 3_600_000 }));
+  const first = new Date(t + 90 * 60_000);
+  first.setMinutes(0, 0, 0);
+  first.setHours(first.getHours() + (first.getHours() % 2));
+  const clocks = [0, 2, 4].map((h) => {
+    const until = first.getTime() + h * 3_600_000;
+    return { label: awakeLabel(until, now), until };
+  });
+  return [...spans, ...clocks];
+}
 
 // ---------------------------------------------------------------- device → host
 
@@ -260,7 +357,7 @@ export const clientFrame = z.discriminatedUnion("type", [
   /** The local project folders a session can start in (0.11). */
   z.object({ type: z.literal("projects") }),
   /** Start a new session (0.11): in a project folder with a first prompt, or for a
-   *  Work board item the way its ▶ session does, or (0.16) resume an ended session
+   *  Work board item the way its ▶ session does, or (0.17) resume an ended session
    *  by id. Give exactly one of them. `requestId` comes back on the reply. */
   z.object({
     type: z.literal("openSession"),
@@ -270,15 +367,15 @@ export const clientFrame = z.discriminatedUnion("type", [
     sessionId: z.string().min(1).max(64).optional(),
     prompt: z.string().min(1).max(32_000).optional(),
   }),
-  /** Rename a session (0.16): every app shows the new name. Hosts older than
-   *  0.16 refuse it as malformed. */
+  /** Rename a session (0.17): every app shows the new name. Hosts older than
+   *  0.17 refuse it as malformed. */
   z.object({
     type: z.literal("rename"),
     tabId: z.string(),
     name: z.string().trim().min(1).max(200),
   }),
   /** Sessions, open or ended, whose name, earlier names, ticket key or title, or
-   *  folder match `query` (0.16); an empty query lists the most recent. */
+   *  folder match `query` (0.17); an empty query lists the most recent. */
   z.object({
     type: z.literal("findSessions"),
     requestId: z.string().max(64).optional(),
@@ -299,6 +396,12 @@ export const clientFrame = z.discriminatedUnion("type", [
   /** An assistant device says where phones reach it (0.13); closing its socket
    *  withdraws it. Hosts older than 0.13 refuse it as malformed. */
   z.object({ type: z.literal("assistant"), assistant: assistantInfo }),
+  /** Keep the Mac awake until then (epoch ms), or let it sleep now with null
+   *  (0.16). Hosts older than 0.16 refuse it as malformed: offer it only after
+   *  an `awake` frame came. */
+  z.object({ type: z.literal("setAwake"), until: z.number().int().nullable() }),
+  /** Replace the daily keep-awake times (0.16). */
+  z.object({ type: z.literal("setAwakeSchedule"), schedule: awakeSchedule }),
   z.object({ type: z.literal("ping") }),
 ]);
 export type ClientFrame = z.infer<typeof clientFrame>;
@@ -367,7 +470,7 @@ export type ServerFrame =
   /** Answers `openSession`: the tab is on its way (or `error` says why not); it
    *  shows up in `sessions` once it runs. */
   | { type: "sessionOpened"; requestId?: string; folder: string | null }
-  /** Answers `findSessions`, best match first (0.16). */
+  /** Answers `findSessions`, best match first (0.17). */
   | { type: "foundSessions"; requestId?: string; sessions: SessionMatch[] }
   /** The assistants on the host now: on sign-in and whenever that changes (0.13). */
   | { type: "assistants"; assistants: AssistantInfo[] }
@@ -375,6 +478,9 @@ export type ServerFrame =
    *  the tab in front of the focused claude-term window (null when none has focus),
    *  and whether they are typing in it. Never what they type. */
   | { type: "presence"; tabId: string | null; typing: boolean }
+  /** Until when the Mac is kept awake, and the daily times that set it (0.16):
+   *  on sign-in and whenever either changes. */
+  | { type: "awake"; awake: AwakeState }
   | { type: "pong" };
 
 export type AskKind = "status" | "waiting" | "board";
