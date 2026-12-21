@@ -507,6 +507,8 @@ export type ServerFrame =
   /** Until when the Mac is kept awake, and the daily times that set it (0.16):
    *  on sign-in and whenever either changes. */
   | { type: "awake"; awake: AwakeState }
+  /** The user wants assistants silent until they say otherwise (0.19). */
+  | { type: "quiet"; quiet: boolean }
   | { type: "pong" };
 
 export type AskKind = "status" | "waiting" | "board";
