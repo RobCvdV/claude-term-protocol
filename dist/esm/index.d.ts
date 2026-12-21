@@ -155,6 +155,25 @@ export declare const sessionTicket: z.ZodObject<{
     title: z.ZodNullable<z.ZodString>;
 }, z.core.$strip>;
 export type SessionTicket = z.infer<typeof sessionTicket>;
+/**
+ * Where a tab's work stands, so an assistant can tell which session may take new
+ * work (0.18):
+ *  - `free`: no session, and its folder holds no unfinished work
+ *  - `working`: a turn, a question for you, or a command or task is running
+ *  - `unfinished`: uncommitted changes, or commits in no PR and not in the main branch
+ *  - `in-review`: its PR is open, not merged yet
+ *  - `done`: merged and clean, nothing left; it may be cleared for new work
+ *  - `unknown`: not known yet (PR state still being looked up, not a git folder)
+ */
+export declare const sessionStage: z.ZodEnum<{
+    unknown: "unknown";
+    free: "free";
+    working: "working";
+    unfinished: "unfinished";
+    "in-review": "in-review";
+    done: "done";
+}>;
+export type SessionStage = z.infer<typeof sessionStage>;
 /** One of the host's tabs, as a phone needs to see it. */
 export declare const companionSession: z.ZodObject<{
     tabId: z.ZodString;
@@ -194,6 +213,15 @@ export declare const companionSession: z.ZodObject<{
     folders: z.ZodOptional<z.ZodArray<z.ZodString>>;
     aliases: z.ZodOptional<z.ZodArray<z.ZodString>>;
     readOnly: z.ZodOptional<z.ZodBoolean>;
+    stage: z.ZodOptional<z.ZodEnum<{
+        unknown: "unknown";
+        free: "free";
+        working: "working";
+        unfinished: "unfinished";
+        "in-review": "in-review";
+        done: "done";
+    }>>;
+    stageWhy: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type CompanionSession = z.infer<typeof companionSession>;
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
@@ -308,6 +336,7 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     folder: z.ZodOptional<z.ZodString>;
     itemId: z.ZodOptional<z.ZodString>;
     sessionId: z.ZodOptional<z.ZodString>;
+    reuseTabId: z.ZodOptional<z.ZodString>;
     prompt: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"rename">;
@@ -448,6 +477,8 @@ export type ServerFrame =
     type: "sessionOpened";
     requestId?: string;
     folder: string | null;
+    /** a new worktree was made for it, as every clone was in use (0.18) */
+    worktree?: boolean;
 }
 /** Answers `findSessions`, best match first (0.17). */
  | {

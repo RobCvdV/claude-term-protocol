@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.AWAKE_WEEK = exports.AWAKE_DAYS = exports.NO_AWAKE_SCHEDULE = exports.awakeSchedule = exports.awakeWindow = exports.assistantInfo = exports.companionSession = exports.sessionTicket = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.AWAKE_WEEK = exports.AWAKE_DAYS = exports.NO_AWAKE_SCHEDULE = exports.awakeSchedule = exports.awakeWindow = exports.assistantInfo = exports.companionSession = exports.sessionStage = exports.sessionTicket = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
 exports.awakeWindowEnd = awakeWindowEnd;
 exports.hm = hm;
 exports.parseHm = parseHm;
@@ -144,6 +144,17 @@ exports.sessionTicket = zod_1.z.object({
     key: zod_1.z.string(),
     title: zod_1.z.string().nullable(),
 });
+/**
+ * Where a tab's work stands, so an assistant can tell which session may take new
+ * work (0.18):
+ *  - `free`: no session, and its folder holds no unfinished work
+ *  - `working`: a turn, a question for you, or a command or task is running
+ *  - `unfinished`: uncommitted changes, or commits in no PR and not in the main branch
+ *  - `in-review`: its PR is open, not merged yet
+ *  - `done`: merged and clean, nothing left; it may be cleared for new work
+ *  - `unknown`: not known yet (PR state still being looked up, not a git folder)
+ */
+exports.sessionStage = zod_1.z.enum(["free", "working", "unfinished", "in-review", "done", "unknown"]);
 /** One of the host's tabs, as a phone needs to see it. */
 exports.companionSession = zod_1.z.object({
     tabId: zod_1.z.string(),
@@ -173,6 +184,10 @@ exports.companionSession = zod_1.z.object({
     aliases: zod_1.z.array(zod_1.z.string()).optional(),
     /** started read-only, so it may share a folder with a writing session (0.17) */
     readOnly: zod_1.z.boolean().optional(),
+    /** where its work stands; absent from hosts older than 0.18 */
+    stage: exports.sessionStage.optional(),
+    /** why, in a few words: "PR #12 open, approved"; absent from hosts older than 0.18 */
+    stageWhy: zod_1.z.string().optional(),
 });
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
 exports.assistantInfo = zod_1.z.object({
@@ -321,13 +336,16 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     zod_1.z.object({ type: zod_1.z.literal("projects") }),
     /** Start a new session (0.11): in a project folder with a first prompt, or for a
      *  Work board item the way its ▶ session does, or (0.17) resume an ended session
-     *  by id. Give exactly one of them. `requestId` comes back on the reply. */
+     *  by id, or (0.18) start over in the tab of a `done` or `free` session, on its
+     *  repo's main branch. Give exactly one of them. A folder or item whose clones
+     *  are all in use gets a new worktree (0.18). `requestId` comes back on the reply. */
     zod_1.z.object({
         type: zod_1.z.literal("openSession"),
         requestId: zod_1.z.string().max(64).optional(),
         folder: zod_1.z.string().min(1).max(1024).optional(),
         itemId: zod_1.z.string().min(1).max(256).optional(),
         sessionId: zod_1.z.string().min(1).max(64).optional(),
+        reuseTabId: zod_1.z.string().min(1).max(64).optional(),
         prompt: zod_1.z.string().min(1).max(32_000).optional(),
     }),
     /** Rename a session (0.17): every app shows the new name. Hosts older than
