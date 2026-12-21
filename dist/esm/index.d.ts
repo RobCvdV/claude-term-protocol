@@ -504,6 +504,11 @@ export type ServerFrame =
  | {
     type: "awake";
     awake: AwakeState;
+}
+/** The user wants assistants silent until they say otherwise (0.19). */
+ | {
+    type: "quiet";
+    quiet: boolean;
 } | {
     type: "pong";
 };
