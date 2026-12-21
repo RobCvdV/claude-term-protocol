@@ -88,6 +88,7 @@ describe("parseClientFrame", () => {
       { type: "projects" },
       { type: "openSession", requestId: "r1", folder: "/src/app", prompt: "Add tests" },
       { type: "openSession", itemId: "MTX-1" },
+      { type: "openSession", reuseTabId: "t1", prompt: "Fix the login" },
     ]) {
       expect(parseClientFrame(JSON.stringify(frame))).toEqual(frame);
     }
@@ -255,6 +256,12 @@ describe("companionSession", () => {
     };
     expect(companionSession.parse(named)).toEqual(named);
     expect(companionSession.parse({ ...base, ticket: null })).toEqual({ ...base, ticket: null });
+  });
+
+  it("carries where its work stands", () => {
+    const staged = { ...base, stage: "in-review", stageWhy: "PR #12 open, approved" };
+    expect(companionSession.parse(staged)).toEqual(staged);
+    expect(() => companionSession.parse({ ...base, stage: "napping" })).toThrow();
   });
 
   it("still reads a session from a host that sends no activity", () => {

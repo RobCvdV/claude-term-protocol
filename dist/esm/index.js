@@ -133,6 +133,17 @@ export const sessionTicket = z.object({
     key: z.string(),
     title: z.string().nullable(),
 });
+/**
+ * Where a tab's work stands, so an assistant can tell which session may take new
+ * work (0.18):
+ *  - `free`: no session, and its folder holds no unfinished work
+ *  - `working`: a turn, a question for you, or a command or task is running
+ *  - `unfinished`: uncommitted changes, or commits in no PR and not in the main branch
+ *  - `in-review`: its PR is open, not merged yet
+ *  - `done`: merged and clean, nothing left; it may be cleared for new work
+ *  - `unknown`: not known yet (PR state still being looked up, not a git folder)
+ */
+export const sessionStage = z.enum(["free", "working", "unfinished", "in-review", "done", "unknown"]);
 /** One of the host's tabs, as a phone needs to see it. */
 export const companionSession = z.object({
     tabId: z.string(),
@@ -162,6 +173,10 @@ export const companionSession = z.object({
     aliases: z.array(z.string()).optional(),
     /** started read-only, so it may share a folder with a writing session (0.17) */
     readOnly: z.boolean().optional(),
+    /** where its work stands; absent from hosts older than 0.18 */
+    stage: sessionStage.optional(),
+    /** why, in a few words: "PR #12 open, approved"; absent from hosts older than 0.18 */
+    stageWhy: z.string().optional(),
 });
 /** An assistant app on the host's Mac (Claudia), and where phones reach it there. */
 export const assistantInfo = z.object({
@@ -310,13 +325,16 @@ export const clientFrame = z.discriminatedUnion("type", [
     z.object({ type: z.literal("projects") }),
     /** Start a new session (0.11): in a project folder with a first prompt, or for a
      *  Work board item the way its ▶ session does, or (0.17) resume an ended session
-     *  by id. Give exactly one of them. `requestId` comes back on the reply. */
+     *  by id, or (0.18) start over in the tab of a `done` or `free` session, on its
+     *  repo's main branch. Give exactly one of them. A folder or item whose clones
+     *  are all in use gets a new worktree (0.18). `requestId` comes back on the reply. */
     z.object({
         type: z.literal("openSession"),
         requestId: z.string().max(64).optional(),
         folder: z.string().min(1).max(1024).optional(),
         itemId: z.string().min(1).max(256).optional(),
         sessionId: z.string().min(1).max(64).optional(),
+        reuseTabId: z.string().min(1).max(64).optional(),
         prompt: z.string().min(1).max(32_000).optional(),
     }),
     /** Rename a session (0.17): every app shows the new name. Hosts older than
