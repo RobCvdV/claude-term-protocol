@@ -593,6 +593,8 @@ export interface ProjectInfo {
   repo: string;
   /** a git worktree of another folder here */
   worktree: boolean;
+  /** new work can start in it now: nobody uses it and nothing in it is unmerged (0.20) */
+  idle?: boolean;
 }
 
 // ---------------------------------------------------------------- Claudia
