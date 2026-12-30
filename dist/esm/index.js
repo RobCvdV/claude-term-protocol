@@ -271,6 +271,19 @@ export function awakeChoices(now = new Date()) {
     return [...spans, ...clocks];
 }
 // ---------------------------------------------------------------- device → host
+/** Pictures with one prompt. */
+export const MAX_PROMPT_IMAGES = 3;
+/** One picture's base64, about 3 MB of image: a device scales down to fit. */
+export const MAX_IMAGE_CHARS = 4_000_000;
+export const promptImage = z.object({
+    type: z.enum(["image/jpeg", "image/png"]),
+    /** base64, without a data: prefix */
+    data: z
+        .string()
+        .min(1)
+        .max(MAX_IMAGE_CHARS)
+        .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
 export const clientFrame = z.discriminatedUnion("type", [
     /** Enrol using a code the host is showing right now. */
     z.object({
@@ -309,6 +322,8 @@ export const clientFrame = z.discriminatedUnion("type", [
         type: z.literal("submit"),
         tabId: z.string(),
         text: z.string().min(1).max(32_000),
+        /** only to a host whose `ready` said `takesImages`: an older one drops them */
+        images: z.array(promptImage).min(1).max(MAX_PROMPT_IMAGES).optional(),
     }),
     /** Lets the host suppress a push for a session the device is already looking at. */
     z.object({
@@ -403,13 +418,20 @@ export function unpackBytes(frame) {
     const id = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0);
     return { id, bytes: frame.subarray(4) };
 }
+const MAX_FRAME_CHARS = 64_000;
+/** The largest frame there is: a prompt with all its pictures. */
+export const MAX_IMAGE_FRAME_CHARS = MAX_FRAME_CHARS + MAX_PROMPT_IMAGES * MAX_IMAGE_CHARS;
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
 export function parseClientFrame(raw) {
-    if (raw.length > 64_000)
+    if (raw.length > MAX_IMAGE_FRAME_CHARS)
         return null;
     try {
         const result = clientFrame.safeParse(JSON.parse(raw));
-        return result.success ? result.data : null;
+        if (!result.success)
+            return null;
+        const frame = result.data;
+        const big = raw.length > MAX_FRAME_CHARS;
+        return big && !(frame.type === "submit" && frame.images) ? null : frame;
     }
     catch {
         return null;

@@ -275,6 +275,18 @@ export declare function awakeChoices(now?: Date): {
     label: string;
     until: number;
 }[];
+/** Pictures with one prompt. */
+export declare const MAX_PROMPT_IMAGES = 3;
+/** One picture's base64, about 3 MB of image: a device scales down to fit. */
+export declare const MAX_IMAGE_CHARS = 4000000;
+export declare const promptImage: z.ZodObject<{
+    type: z.ZodEnum<{
+        "image/jpeg": "image/jpeg";
+        "image/png": "image/png";
+    }>;
+    data: z.ZodString;
+}, z.core.$strip>;
+export type PromptImage = z.infer<typeof promptImage>;
 export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     type: z.ZodLiteral<"pair">;
     protocol: z.ZodNumber;
@@ -319,6 +331,13 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     type: z.ZodLiteral<"submit">;
     tabId: z.ZodString;
     text: z.ZodString;
+    images: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        type: z.ZodEnum<{
+            "image/jpeg": "image/jpeg";
+            "image/png": "image/png";
+        }>;
+        data: z.ZodString;
+    }, z.core.$strip>>>;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"appState">;
     foreground: z.ZodBoolean;
@@ -389,6 +408,8 @@ export type ServerFrame =
     deviceId: string;
     name: string;
     sessions: CompanionSession[];
+    /** a `submit` may carry pictures; unset on an older host */
+    takesImages?: boolean;
 } | {
     type: "error";
     code: CompanionErrorCode;
@@ -665,5 +686,7 @@ export declare function unpackBytes(frame: Uint8Array): {
 export type CompanionErrorCode = "protocol" | "unauthenticated" | "bad-pairing-code" | "bad-signature" | "unknown-device" | "no-such-session" | "no-transcript" | "no-screen" | "no-such-prompt" | "undeliverable" | "malformed"
 /** `openSession` could not start one; `message` says why */
  | "not-started";
+/** The largest frame there is: a prompt with all its pictures. */
+export declare const MAX_IMAGE_FRAME_CHARS: number;
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
 export declare function parseClientFrame(raw: string): ClientFrame | null;

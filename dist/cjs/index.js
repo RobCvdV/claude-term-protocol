@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.AWAKE_WEEK = exports.AWAKE_DAYS = exports.NO_AWAKE_SCHEDULE = exports.awakeSchedule = exports.awakeWindow = exports.assistantInfo = exports.companionSession = exports.sessionStage = exports.sessionTicket = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
+exports.MAX_IMAGE_FRAME_CHARS = exports.CLAUDIA_BRIDGE_VERSION = exports.claudiaAuthPayload = exports.CLAUDIA_AUTH_CONTEXT = exports.CLAUDIA_LINK_PROTOCOL = exports.CLAUDIA_DEFAULT_PORT = exports.CLAUDIA_APP_ID = exports.clientFrame = exports.promptImage = exports.MAX_IMAGE_CHARS = exports.MAX_PROMPT_IMAGES = exports.AWAKE_WEEK = exports.AWAKE_DAYS = exports.NO_AWAKE_SCHEDULE = exports.awakeSchedule = exports.awakeWindow = exports.assistantInfo = exports.companionSession = exports.sessionStage = exports.sessionTicket = exports.runningWork = exports.sessionDoing = exports.activityState = exports.CONVERSATION_WINDOW = exports.MAX_TURN_CHARS = exports.conversationTurn = exports.promptOutcome = exports.promptDecision = exports.pendingPrompt = exports.questionSpec = exports.questionOption = exports.promptKind = exports.decidingHook = exports.AUTH_CONTEXT = exports.PROTOCOL_VERSION = void 0;
 exports.awakeWindowEnd = awakeWindowEnd;
 exports.hm = hm;
 exports.parseHm = parseHm;
@@ -282,6 +282,19 @@ function awakeChoices(now = new Date()) {
     return [...spans, ...clocks];
 }
 // ---------------------------------------------------------------- device → host
+/** Pictures with one prompt. */
+exports.MAX_PROMPT_IMAGES = 3;
+/** One picture's base64, about 3 MB of image: a device scales down to fit. */
+exports.MAX_IMAGE_CHARS = 4_000_000;
+exports.promptImage = zod_1.z.object({
+    type: zod_1.z.enum(["image/jpeg", "image/png"]),
+    /** base64, without a data: prefix */
+    data: zod_1.z
+        .string()
+        .min(1)
+        .max(exports.MAX_IMAGE_CHARS)
+        .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
 exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** Enrol using a code the host is showing right now. */
     zod_1.z.object({
@@ -320,6 +333,8 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
         type: zod_1.z.literal("submit"),
         tabId: zod_1.z.string(),
         text: zod_1.z.string().min(1).max(32_000),
+        /** only to a host whose `ready` said `takesImages`: an older one drops them */
+        images: zod_1.z.array(exports.promptImage).min(1).max(exports.MAX_PROMPT_IMAGES).optional(),
     }),
     /** Lets the host suppress a push for a session the device is already looking at. */
     zod_1.z.object({
@@ -415,13 +430,20 @@ function unpackBytes(frame) {
     const id = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0);
     return { id, bytes: frame.subarray(4) };
 }
+const MAX_FRAME_CHARS = 64_000;
+/** The largest frame there is: a prompt with all its pictures. */
+exports.MAX_IMAGE_FRAME_CHARS = MAX_FRAME_CHARS + exports.MAX_PROMPT_IMAGES * exports.MAX_IMAGE_CHARS;
 /** Parse an untrusted frame. Returns null rather than throwing on anything odd. */
 function parseClientFrame(raw) {
-    if (raw.length > 64_000)
+    if (raw.length > exports.MAX_IMAGE_FRAME_CHARS)
         return null;
     try {
         const result = exports.clientFrame.safeParse(JSON.parse(raw));
-        return result.success ? result.data : null;
+        if (!result.success)
+            return null;
+        const frame = result.data;
+        const big = raw.length > MAX_FRAME_CHARS;
+        return big && !(frame.type === "submit" && frame.images) ? null : frame;
     }
     catch {
         return null;
