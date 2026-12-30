@@ -15,6 +15,7 @@ import {
   companionSession,
   conversationTurn,
   CONVERSATION_WINDOW,
+  MAX_IMAGE_CHARS,
   MAX_TURN_CHARS,
   packBytes,
   parseClientFrame,
@@ -120,6 +121,20 @@ describe("parseClientFrame", () => {
       text: "x".repeat(70_000),
     });
     expect(parseClientFrame(huge)).toBeNull();
+  });
+
+  it("takes pictures with a prompt, up to their limits", () => {
+    const submit = (images: unknown, text = "look"): unknown =>
+      parseClientFrame(JSON.stringify({ type: "submit", tabId: "t1", text, images }));
+    const png = { type: "image/png", data: "iVBORw0KGgo=" };
+    const big = { type: "image/jpeg", data: "A".repeat(MAX_IMAGE_CHARS) };
+    expect(submit([png])).toMatchObject({ text: "look", images: [png] });
+    expect(submit([big, big, big])).not.toBeNull();
+    expect(submit([png, png, png, png])).toBeNull();
+    expect(submit([])).toBeNull();
+    expect(submit([{ ...big, data: `${big.data}A` }])).toBeNull();
+    expect(submit([{ type: "image/svg+xml", data: "AAAA" }])).toBeNull();
+    expect(submit([{ type: "image/png", data: "../../etc" }])).toBeNull();
   });
 
   it("drops unknown properties instead of passing them through", () => {
