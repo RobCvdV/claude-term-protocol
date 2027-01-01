@@ -387,6 +387,9 @@ export const clientFrame = z.discriminatedUnion("type", [
   /** Bring that tab to the front on the host, to answer it there. Hosts older
    *  than 0.9 refuse it as malformed. */
   z.object({ type: z.literal("focus"), tabId: z.string() }),
+  /** Close that tab, ending what runs in it (0.22); its worktree stays. Only to a
+   *  host whose `ready` said `closesTabs`: an older one refuses it as malformed. */
+  z.object({ type: z.literal("close"), tabId: z.string() }),
   /** The whole Work board, every lane. Hosts older than 0.11 refuse it as malformed. */
   z.object({ type: z.literal("board") }),
   /** The local project folders a session can start in (0.11). */
@@ -462,6 +465,8 @@ export type ServerFrame =
       sessions: CompanionSession[];
       /** a `submit` may carry pictures; unset on an older host */
       takesImages?: boolean;
+      /** knows `close`; unset on an older host (0.22) */
+      closesTabs?: boolean;
     }
   | { type: "error"; code: CompanionErrorCode; message: string }
   | { type: "sessions"; sessions: CompanionSession[] }

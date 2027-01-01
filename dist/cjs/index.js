@@ -345,6 +345,9 @@ exports.clientFrame = zod_1.z.discriminatedUnion("type", [
     /** Bring that tab to the front on the host, to answer it there. Hosts older
      *  than 0.9 refuse it as malformed. */
     zod_1.z.object({ type: zod_1.z.literal("focus"), tabId: zod_1.z.string() }),
+    /** Close that tab, ending what runs in it (0.22); its worktree stays. Only to a
+     *  host whose `ready` said `closesTabs`: an older one refuses it as malformed. */
+    zod_1.z.object({ type: zod_1.z.literal("close"), tabId: zod_1.z.string() }),
     /** The whole Work board, every lane. Hosts older than 0.11 refuse it as malformed. */
     zod_1.z.object({ type: zod_1.z.literal("board") }),
     /** The local project folders a session can start in (0.11). */
