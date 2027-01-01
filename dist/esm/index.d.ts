@@ -346,6 +346,9 @@ export declare const clientFrame: z.ZodDiscriminatedUnion<[z.ZodObject<{
     type: z.ZodLiteral<"focus">;
     tabId: z.ZodString;
 }, z.core.$strip>, z.ZodObject<{
+    type: z.ZodLiteral<"close">;
+    tabId: z.ZodString;
+}, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"board">;
 }, z.core.$strip>, z.ZodObject<{
     type: z.ZodLiteral<"projects">;
@@ -410,6 +413,8 @@ export type ServerFrame =
     sessions: CompanionSession[];
     /** a `submit` may carry pictures; unset on an older host */
     takesImages?: boolean;
+    /** knows `close`; unset on an older host (0.22) */
+    closesTabs?: boolean;
 } | {
     type: "error";
     code: CompanionErrorCode;

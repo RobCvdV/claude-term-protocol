@@ -57,6 +57,12 @@ describe("parseClientFrame", () => {
     expect(parseClientFrame(JSON.stringify({ type: "focus" }))).toBeNull();
   });
 
+  it("accepts a request to close a tab, which has to name it", () => {
+    const close = { type: "close", tabId: "t1" };
+    expect(parseClientFrame(JSON.stringify(close))).toEqual(close);
+    expect(parseClientFrame(JSON.stringify({ type: "close" }))).toBeNull();
+  });
+
   it("accepts a rename, trimmed, and refuses an empty or overlong name", () => {
     expect(parseClientFrame(JSON.stringify({ type: "rename", tabId: "t1", name: " Planning race " }))).toEqual({
       type: "rename",
